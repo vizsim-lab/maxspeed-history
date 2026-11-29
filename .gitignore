@@ -1,0 +1,17 @@
+# Pipeline working data: history files, snapshots, per-snapshot classifications.
+# History files carry personal metadata (user names, uids) and must never be committed.
+/data/
+*.osh.pbf
+*.osm.pbf
+
+# Builds, one folder per region (pipeline/builds.py). Published on GitHub Pages by
+# the workflows, never in the repository.
+site/data/*/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+.env

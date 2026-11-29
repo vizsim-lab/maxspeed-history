@@ -1,0 +1,97 @@
+# Builds the map from a region's full OSM history and publishes it on GitHub Pages:
+# page and data in one deployment, nothing in a bucket.
+#
+# The history file comes from Geofabrik's internal server, which needs an
+# OpenStreetMap login (scripts/fetch_history.sh): the repository secrets
+# OSM_USERNAME and OSM_PASSWORD, best of an OSM account kept for this. The file
+# carries user names and stays on the runner; the snapshots cut from it, and so
+# everything published, have no personal metadata.
+#
+# Started by hand. Afterwards the quarterly update (update.yml) adds the newest
+# state from Geofabrik's public extract, without the login; this workflow is only
+# needed again to start over, say with other dates or another classification.
+name: Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: "First snapshot (YYYY-MM-DD)"
+        default: "2014-01-01"
+      step:
+        description: "Months between snapshots"
+        default: "3"
+      publish:
+        description: "Publish on GitHub Pages (otherwise build only, kept as an artifact)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time; a page-only deploy waits for the build.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      REGION: berlin
+    outputs:
+      build: ${{ steps.build.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          uv sync --locked
+
+      - name: History file
+        env:
+          OSM_USERNAME: ${{ secrets.OSM_USERNAME }}
+          OSM_PASSWORD: ${{ secrets.OSM_PASSWORD }}
+        run: scripts/fetch_history.sh "$REGION" "data/$REGION-internal.osh.pbf"
+
+      - name: Snapshots, classification, versions, areas, tiles
+        id: build
+        run: |
+          uv run python -m pipeline all --region "$REGION" --osh "data/$REGION-internal.osh.pbf" \
+            --start "${{ inputs.start }}" --step "${{ inputs.step }}" --jobs 3
+          rm -f "data/$REGION-internal.osh.pbf"
+          echo "build=$(uv run --quiet python -m pipeline.builds check "site/data/$REGION")" >> "$GITHUB_OUTPUT"
+          du -sh site/data/"$REGION"/builds/*
+
+      - name: Keep the result
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-${{ steps.build.outputs.build }}
+          path: |
+            site/data/${{ env.REGION }}/timeline.json
+            site/data/${{ env.REGION }}/builds/${{ steps.build.outputs.build }}/
+          retention-days: 30
+
+      - uses: actions/configure-pages@v6
+        if: inputs.publish
+      - uses: actions/upload-pages-artifact@v5
+        if: inputs.publish
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

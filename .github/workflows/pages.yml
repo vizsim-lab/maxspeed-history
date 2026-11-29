@@ -1,0 +1,45 @@
+# Publishes a change of the page on GitHub Pages. Page and data are one
+# deployment, so the current build is fetched from the live site first
+# (scripts/fetch_data.sh) and deployed again with the new page. Before the first
+# build (build.yml) there is no data yet; the page goes out alone then.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Current build from GitHub Pages
+        run: |
+          uv sync --locked
+          scripts/fetch_data.sh berlin || echo "::warning::no published build yet: the page goes out without data"
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: page
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

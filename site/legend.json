@@ -1,0 +1,35 @@
+{
+  "about": "The legend: speed classes and road networks. pipeline/legend.py and the page both read this file, so classification, numbers and map cannot drift apart. A category is a network id followed by a class id: h30, nunk. Colours follow the speed ramp of vizsim/unfallkarte (js/styleConfig.js, SPEED_COLOR_STOPS), one colour per class.",
+  "classes": [
+    {"id": "10", "label": "Schritt, bis 10 km/h", "short": "Schritt", "max": 10, "color": "#006400"},
+    {"id": "20", "label": "20 km/h", "short": "20", "max": 20, "color": "#19842a"},
+    {"id": "30", "label": "30 km/h", "short": "30", "max": 30, "color": "#31a354"},
+    {"id": "40", "label": "40 km/h", "short": "40", "max": 40, "color": "#97b86f"},
+    {"id": "50", "label": "50 km/h", "short": "50", "max": 50, "color": "#fdcc8a"},
+    {"id": "60", "label": "60 km/h", "short": "60", "max": 60, "color": "#f8a874"},
+    {"id": "70", "label": "70 km/h", "short": "70", "max": 70, "color": "#f3855e"},
+    {"id": "80", "label": "80 km/h", "short": "80", "max": 80, "color": "#ed6148"},
+    {"id": "100", "label": "90 bis 100 km/h", "short": "100", "max": 100, "color": "#e31a1c"},
+    {"id": "120", "label": "110 bis 120 km/h", "short": "120", "max": 120, "color": "#b70d0e"},
+    {"id": "130", "label": "130 km/h und mehr", "short": "130+", "max": null, "color": "#8b0000"},
+    {"id": "none", "label": "kein Tempolimit", "short": "frei", "color": "#000000"},
+    {"id": "var", "label": "wechselnd (Anzeige)", "short": "variabel", "color": "#9e9ac8"},
+    {"id": "unk", "label": "keine Angabe in OSM", "short": "?", "color": "#ff69b4"}
+  ],
+  "networks": [
+    {
+      "id": "h",
+      "label": "Hauptstraßen",
+      "singular": "Hauptstraße",
+      "highways": ["motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
+                   "secondary", "secondary_link", "tertiary", "tertiary_link"]
+    },
+    {
+      "id": "n",
+      "label": "Nebenstraßen",
+      "singular": "Nebenstraße",
+      "highways": ["unclassified", "residential", "living_street", "road"]
+    }
+  ],
+  "conditional": {"label": "bedingt, z. B. nachts (maxspeed:conditional)", "dash": [1.2, 1.2]}
+}

@@ -1,0 +1,124 @@
+# Adds the newest state of OSM to the map, once a quarter.
+#
+# Geofabrik's public extract (no login, no personal metadata) is classified like
+# every snapshot before it and appended to the versions of the published build
+# (pipeline/versions.py, append_snapshot); areas, tiles and popup file are rebuilt
+# from them, and page and data go to GitHub Pages together. The history file is
+# not needed again: the versions are the state, and they are published with the
+# build (versions.parquet, which the page never loads).
+#
+# Started by hand, it builds without publishing unless `publish` is ticked; the
+# result is kept as an artifact either way.
+#
+# It is scheduled every month, because GitHub turns off the schedules of a public
+# repository after 60 days without activity, less than a quarter. In the months
+# between, it only renews the schedule.
+name: Update
+
+on:
+  schedule:
+    # The 2nd of the month, when Geofabrik's extract of the 1st is out.
+    - cron: "17 5 2 * *"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the new snapshot (otherwise build only, kept as an artifact)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write   # keep the schedule alive
+  pages: write
+  id-token: write
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  due:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.due.outputs.run }}
+    steps:
+      - name: Keep the schedule alive
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/update.yml/enable"
+
+      - name: Start of a quarter?
+        id: due
+        run: |
+          month=$(date -u +%-m)
+          if [ "${{ github.event_name }}" != schedule ] || [[ " 1 4 7 10 " == *" $month "* ]]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "month $month: no snapshot due"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  update:
+    needs: due
+    if: needs.due.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REGION: berlin
+    outputs:
+      changed: ${{ steps.update.outputs.changed }}
+      publish: ${{ steps.update.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.publish) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool
+          uv sync --locked
+
+      - name: Current build from GitHub Pages
+        run: scripts/fetch_data.sh "$REGION"
+
+      - name: Newest extract
+        run: |
+          EXTRACT_URL="$(uv run python -m pipeline.regions extract "$REGION")"
+          mkdir -p data/extracts
+          curl -fsSL --retry 3 -o "data/extracts/$REGION-latest.osm.pbf" "$EXTRACT_URL"
+          curl -fsSL --retry 3 "$EXTRACT_URL.md5" \
+            | sed "s#  .*#  data/extracts/$REGION-latest.osm.pbf#" | md5sum -c -
+          osmium fileinfo "data/extracts/$REGION-latest.osm.pbf"
+
+      - name: Append it
+        id: update
+        run: uv run python -m pipeline update --region "$REGION" --pbf "data/extracts/$REGION-latest.osm.pbf"
+
+      - name: Keep the result
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: data-${{ steps.update.outputs.date }}
+          path: |
+            site/data/${{ env.REGION }}/timeline.json
+            site/data/${{ env.REGION }}/builds/${{ steps.update.outputs.build }}/
+          retention-days: 30
+
+      - uses: actions/configure-pages@v6
+        if: steps.update.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.publish)
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.update.outputs.changed == 'true' && (github.event_name == 'schedule' || inputs.publish)
+        with:
+          path: site
+
+  deploy:
+    needs: update
+    if: needs.update.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

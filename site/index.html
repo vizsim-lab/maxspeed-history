@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>maxspeed history — Tempolimits in Berlin im Zeitverlauf</title>
+    <meta name="description" content="Wie sich die in OpenStreetMap erfassten Tempolimits in Berlin seit 2014 entwickelt haben, für jeden Bezirk und jedes Ortsteil, auf Haupt- und Nebenstraßen." />
+    <link rel="canonical" href="https://vizsim-lab.github.io/maxspeed-history/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="maxspeed history" />
+    <meta property="og:locale" content="de_DE" />
+    <meta property="og:url" content="https://vizsim-lab.github.io/maxspeed-history/" />
+    <meta property="og:title" content="maxspeed history — Tempolimits in Berlin im Zeitverlauf" />
+    <meta property="og:description" content="Karte mit Zeitleiste: wie sich die in OpenStreetMap erfassten Tempolimits in Berlin seit 2014 entwickelt haben, für jeden Bezirk und jedes Ortsteil." />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin />
+    <link href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css" rel="stylesheet" />
+    <link href="style.css" rel="stylesheet" />
+    <!-- MapLibre, which script.js imports: fetched from here instead of only once
+         script.js has arrived. One version in all three places (stylesheet, this, import). -->
+    <link rel="modulepreload" href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.mjs" />
+</head>
+<body>
+    <div id="map"></div>
+
+    <div id="loading" class="loading" role="status" aria-live="polite">
+        <span class="loading-spinner"></span>
+        <span>Kacheln laden …</span>
+    </div>
+
+    <div id="fatal" class="fatal" role="alert" hidden></div>
+
+    <!-- While an area is picked on the map (areas.js). -->
+    <div id="pick-bar" class="pick-bar" role="status" hidden>
+        <p class="pick-hint">Gebiet auf der Karte anklicken.<span class="pick-hint__key"> <kbd>Esc</kbd> bricht ab.</span></p>
+        <button type="button" id="pick-cancel" class="btn">Abbrechen</button>
+    </div>
+
+    <!-- Panel with the look of vizsim/unfallkarte: sticky title, sections that fold. -->
+    <aside id="panel" class="legend" aria-label="Legende und Auswertung">
+        <!-- On a phone the panel starts folded; set while parsing, before the first paint. -->
+        <script>if (matchMedia('(max-width: 640px)').matches) document.currentScript.parentElement.classList.add('collapsed');</script>
+
+        <div class="legend-title" data-toggle="root">
+            <div class="grow">
+                <h1 class="legend-heading">
+                    <span class="wordmark">
+                        <img src="favicon.svg" alt="" width="30" height="30" />
+                        <span>maxspeed <b>history</b></span>
+                    </span>
+                </h1>
+                <div class="legend-subtext">
+                    Tempolimits <span id="region-name">Berlin</span> in OpenStreetMap<br />
+                    vom <span id="range-start">…</span> bis <span id="range-end">…</span>
+                    <span class="info-icon" tabindex="0" data-tip="Was in OpenStreetMap als Tempolimit eingetragen war, nicht was auf der Straße galt. Daten © OpenStreetMap-Mitwirkende, ODbL.">i</span>
+                </div>
+            </div>
+            <button type="button" id="panel-toggle" class="toggle-arrow toggle-root open"
+                    aria-expanded="true" aria-controls="panel" aria-label="Panel einklappen"></button>
+        </div>
+
+        <div class="legend-body">
+            <section class="legend-section" data-section="area">
+                <div class="legend-section-title">
+                    <span>Gebiet</span>
+                    <button type="button" class="toggle-arrow section-arrow open" aria-expanded="true"
+                            aria-label="Gebiet auf-/zuklappen"></button>
+                </div>
+                <div class="legend-section-content">
+                    <div class="area-row">
+                        <div class="area-search">
+                            <input id="area-search" type="search" autocomplete="off" spellcheck="false"
+                                   placeholder="Gebiet suchen …" aria-label="Gebiet suchen"
+                                   role="combobox" aria-autocomplete="list" aria-expanded="false"
+                                   aria-controls="area-results" />
+                            <ul id="area-results" class="area-results" role="listbox" aria-label="Gebiete" hidden></ul>
+                        </div>
+                        <button type="button" id="area-pick" class="btn btn--icon" aria-pressed="false"
+                                title="Gebiet auf der Karte anklicken">
+                            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3" /><circle cx="8" cy="8" r="3.5" /></svg>
+                            <span>Auf der Karte</span>
+                        </button>
+                    </div>
+                    <p id="area-info" class="legend-meta"></p>
+                </div>
+            </section>
+
+            <section class="legend-section" data-section="categories">
+                <div class="legend-section-title">
+                    <span>Tempolimit</span>
+                    <button type="button" class="toggle-arrow section-arrow open" aria-expanded="true"
+                            aria-label="Tempolimits auf-/zuklappen"></button>
+                </div>
+                <div class="legend-section-content">
+                    <div id="network-switch" class="legend-modes legend-modes--networks" role="radiogroup"
+                         aria-label="Straßen"></div>
+                    <div class="legend-columns" aria-hidden="true">
+                        <span class="legend-columns__date">am <span id="legend-date">…</span></span>
+                        <span class="legend-columns__spark">Verlauf</span>
+                        <span class="legend-columns__km" data-tip="Kilometer Straße: Eine Straße zählt mit ihrer Länge. Fahrtrichtungen mit eigenem Tempolimit und die Richtungsfahrbahnen einer Hauptstraße, die als zwei Linien eingetragen sind, zählen je zur Hälfte.">km <span class="info-icon">i</span></span>
+                    </div>
+                    <div id="legend-items" class="legend-items"></div>
+                    <div id="legend-conditional" class="legend-items legend-items--extra"></div>
+                    <p class="legend-hint">
+                        Klick auf eine Zeile blendet das Tempolimit aus und ein, auf der Karte und
+                        in der Zeitleiste; bedingte Limits zählen nicht zur Summe. Ab
+                        <a href="#" class="zoom-link" data-zoom="12">Zoomstufe 12</a> zeigt ein Klick
+                        auf eine Linie, seit wann sie dieses Tempolimit in OSM hat.
+                        <span class="info-icon" tabindex="0" data-tip="Haben die Fahrtrichtungen einer Straße verschiedene Tempolimits, ist jede eine eigene, zur Seite versetzte Linie: auf der Seite, auf der ihr Verkehr fährt.">i</span>
+                    </p>
+                </div>
+            </section>
+
+            <!-- Folded at start: unfolded, it lists the categories a second time. -->
+            <section class="legend-section collapsed" data-section="changes">
+                <div class="legend-section-title">
+                    <span>Veränderung</span>
+                    <button type="button" class="toggle-arrow section-arrow" aria-expanded="false"
+                            aria-label="Veränderung auf-/zuklappen"></button>
+                </div>
+                <div class="legend-section-content">
+                    <p class="legend-disclaimer">
+                        <strong>OSM-Stand, nicht Beschilderung.</strong> Gezählt wird, was in
+                        OpenStreetMap eingetragen war; Kartieraktionen erscheinen als Sprünge, und
+                        „keine Angabe“ wird mit den Jahren weniger, ohne dass sich auf der Straße
+                        etwas ändert.
+                    </p>
+                    <p class="change-range">
+                        <label for="change-from">von</label>
+                        <select id="change-from"></select>
+                        bis <strong id="change-to">…</strong>
+                        <span class="change-range__hint">(Zeitleiste)</span>
+                    </p>
+                    <table id="change-table" class="change-table">
+                        <thead></thead>
+                        <tbody></tbody>
+                        <tfoot></tfoot>
+                    </table>
+                </div>
+            </section>
+
+            <section class="legend-section" data-section="about">
+                <div class="legend-section-title">
+                    <span>Über die Karte</span>
+                    <button type="button" class="toggle-arrow section-arrow open" aria-expanded="true"
+                            aria-label="Über die Karte auf-/zuklappen"></button>
+                </div>
+                <div class="legend-section-content legend-prose">
+                    <p>
+                        Jeder Stand ist ein Schnitt durch die OSM-Historie, je zum Quartalsbeginn und
+                        zuletzt zum Ende der Daten. Gezeigt wird, was in OpenStreetMap als Tempolimit
+                        eingetragen war, nicht, was auf der Straße galt: Kartieraktionen erscheinen
+                        als Sprünge, und viele Straßen hatten anfangs noch gar keine Angabe.
+                    </p>
+                    <p>
+                        Ausgewertet werden <code>maxspeed</code> mit seinen Fahrtrichtungen und
+                        Bedingungen und die Art der Angabe (<code>maxspeed:type</code>,
+                        <code>source:maxspeed</code>, <code>zone:maxspeed</code>,
+                        <code>zone:traffic</code>): <code>DE:urban</code> zählt als 50,
+                        <code>DE:rural</code> als 100, eine Tempo-30-Zone als 30. Ohne jede Angabe
+                        gelten nur zwei Fälle als bekannt, weil das Gesetz sie festlegt:
+                        verkehrsberuhigte Bereiche (Schrittgeschwindigkeit) und Fahrradstraßen
+                        (höchstens 30). Alle anderen Straßen ohne Angabe stehen unter „keine Angabe
+                        in OSM“; innerorts gilt dort meist 50.
+                    </p>
+                    <p>
+                        Hauptstraßen sind <code>motorway</code> bis <code>tertiary</code> mit ihren
+                        Rampen, Nebenstraßen <code>unclassified</code>, <code>residential</code>,
+                        <code>living_street</code> und <code>road</code>, wie in der
+                        <a href="https://vizsim.de/unfallkarte" target="_blank" rel="noopener">Unfallkarte</a>.
+                        Gezählt wird die Länge je Straße: Richtungsfahrbahnen einer Hauptstraße, als
+                        zwei Linien eingetragen, und Fahrtrichtungen mit eigenem Tempolimit zählen je
+                        zur Hälfte.
+                    </p>
+                    <p>
+                        Gestrichelt sind bedingte Tempolimits (<code>maxspeed:conditional</code>),
+                        etwa Tempo 30 nachts: Striche in der Farbe des bedingten Limits über der
+                        Linie des allgemeinen. Ihre Kilometer stehen in einer eigenen Zeile und zählen
+                        nicht zur Summe.
+                    </p>
+                    <p>
+                        Die Balken unter der Kurve zeigen, wie viele Kilometer seit dem Stand davor
+                        ein anderes Tempolimit bekamen (unten, kräftig) und was sich sonst in OSM
+                        änderte: ein Tempolimit nachgetragen oder entfernt, eine Straße neu
+                        eingetragen oder ausgetragen. Ob ein Schild aufgestellt oder nur nachkartiert
+                        wurde, sagen sie nicht. Verschobene Punkte und neue Namen zählen nicht, und
+                        auch nicht, wenn eine Straße nur von der Neben- zur Hauptstraße wird. Ein neu
+                        gezeichneter Weg zählt als ausgetragen und eingetragen; wird ein Weg geteilt,
+                        zählt der neue Teil als eingetragen, und der alte wird kürzer.
+                    </p>
+                    <p>
+                        Die Gebiete sind die Grenzen aus OpenStreetMap, in Berlin Bezirke und
+                        Ortsteile, so wie sie zum jüngsten Stand eingetragen sind, für alle Daten
+                        gleich. Eine Linie über eine Grenze zählt mit ihrem Teil innerhalb.
+                    </p>
+                    <p>
+                        „Ausschnitt“ über der Zeitleiste zählt statt des Gebiets, was die Karte neben
+                        Panel und Zeitleiste zeigt, ab Zoomstufe 9, gerechnet aus den geladenen
+                        Kacheln, ohne die Balken der Änderungen.
+                    </p>
+                    <p>
+                        Daten © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL).
+                        Aufbau nach <a href="https://github.com/vizsim-lab/radinfra-history" target="_blank" rel="noopener">radinfra-history</a>.
+                    </p>
+                </div>
+            </section>
+        </div>
+
+        <p class="legend-footer">
+            Quellcode dieser Karte:
+            <a href="https://github.com/vizsim-lab/maxspeed-history" target="_blank" rel="noopener">
+                <!-- Octicons mark-github (MIT) -->
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z" /></svg>
+                <span>vizsim-lab/maxspeed-history</span>
+            </a>
+        </p>
+    </aside>
+
+    <div id="timeline-panel" class="timeline-panel">
+        <div class="tl-head">
+            <div class="tl-buttons">
+                <button type="button" id="tl-prev" class="tl-btn" aria-label="Ein Stand zurück" title="Ein Stand zurück">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3 5 8l5 5" /></svg>
+                </button>
+                <button type="button" id="tl-play" class="tl-btn tl-btn--play" aria-label="Abspielen" title="Abspielen">
+                    <svg class="icon-play" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" /></svg>
+                    <svg class="icon-pause" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9M11 3.5v9" /></svg>
+                </button>
+                <button type="button" id="tl-next" class="tl-btn" aria-label="Ein Stand vor" title="Ein Stand vor">
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5" /></svg>
+                </button>
+            </div>
+            <div class="tl-readout">
+                <span class="tl-readout__label">
+                    <span class="tl-long">OSM-</span>Datenstand
+                    <span class="info-icon" tabindex="0" data-tip="Was zu diesem Datum in OpenStreetMap eingetragen war, nicht was gebaut war.">i</span>
+                </span>
+                <strong id="tl-date">…</strong>
+            </div>
+            <!-- What the numbers count: the area picked or what the map shows (viewport.js). -->
+            <div class="tl-readout tl-readout--right">
+                <div class="tl-scope" role="radiogroup" aria-label="Zählen für">
+                    <button type="button" id="tl-scope" class="tl-scope__option" role="radio" aria-checked="true">Berlin</button>
+                    <!-- title, not data-tip: ui.js takes a click on a [data-tip] for the hint. -->
+                    <button type="button" id="tl-scope-view" class="tl-scope__option" role="radio" aria-checked="false"
+                            title="Zählt, was die Karte neben Panel und Zeitleiste zeigt; ab Zoomstufe 9">Ausschnitt</button>
+                </div>
+                <strong id="tl-total">…</strong>
+                <span id="tl-what" class="tl-readout__note" hidden></span>
+            </div>
+        </div>
+        <div id="timeline" class="timeline"></div>
+        <details class="tl-details">
+            <summary>Werte als Tabelle</summary>
+            <table id="tl-table">
+                <thead><tr><th>Stand</th><th>gesamt</th></tr></thead>
+                <tbody></tbody>
+            </table>
+        </details>
+    </div>
+
+    <script src="https://unpkg.com/pmtiles@4.3.0/dist/pmtiles.js"></script>
+    <script type="module" src="script.js"></script>
+</body>
+</html>
