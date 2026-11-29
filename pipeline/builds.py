@@ -22,6 +22,12 @@ timeline at it, so a run that fails leaves the current build as it was.
     python -m pipeline.builds finish site/data/berlin       # work/ → a build
     python -m pipeline.builds check site/data/berlin        # prints the current id
     python -m pipeline.builds fetch site/data/berlin URL    # a published build
+    python -m pipeline.builds adopt site/data/berlin DIR    # a build made elsewhere
+
+A build made outside the workflows (from a history file at hand, say) reaches
+GitHub Pages through the repository's `data` branch, which holds a region's
+timeline.json and builds/<id>/ as site/data/ does: the workflows adopt it where it
+is at least as new as the published one (scripts/current_build.sh).
 """
 
 import argparse
@@ -191,6 +197,51 @@ class Region:
         return build
 
 
+    def adopt(self, source):
+        """Take over the current build of another copy of the region (`source`, a
+        folder with timeline.json and builds/<id>/) where it is at least as new as
+        this one's: its last snapshot not before that of the current build. So a
+        build made elsewhere is published, and once the quarterly updates have
+        added snapshots, it no longer replaces their builds. Returns the id of the
+        build current afterwards, None if neither has one."""
+        other = Region(source)
+        theirs = other.current()
+        mine = self.current()
+        if theirs is None:
+            print(f"[adopt] {source}: no build", flush=True)
+            return mine
+        other.check()
+        if mine == theirs:
+            print(f"[adopt] build {theirs} is current already", flush=True)
+            return mine
+        their_end = _last_snapshot(other.build_dir(theirs))
+        if mine is not None:
+            my_end = _last_snapshot(self.build_dir(mine))
+            if their_end < my_end:
+                print(f"[adopt] build {theirs} ends {their_end}, before the current {mine} ({my_end}): "
+                      f"kept {mine}", flush=True)
+                return mine
+        target = self.build_dir(theirs)
+        if not (target.is_dir() and build_id(target) == theirs):
+            if target.exists():
+                shutil.rmtree(target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(other.build_dir(theirs), target)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.pointer.with_name(f".{self.pointer.name}.tmp")
+        tmp.write_bytes(other.pointer.read_bytes())
+        tmp.replace(self.pointer)
+        self._prune({theirs, mine})
+        print(f"[adopt] build {theirs} (to {their_end}) from {source}"
+              + (f", in place of {mine}" if mine else ""), flush=True)
+        return theirs
+
+
+def _last_snapshot(build_dir):
+    snapshots = json.loads((Path(build_dir) / "timeline.json").read_text(encoding="utf-8"))["snapshots"]
+    return snapshots[-1]["date"] if snapshots else ""
+
+
 USER_AGENT = "maxspeed-history (scripts/fetch_data.sh)"
 
 
@@ -241,6 +292,9 @@ def main(argv=None):
     fetch = sub.add_parser("fetch")
     fetch.add_argument("region_dir", type=Path)
     fetch.add_argument("url")
+    adopt = sub.add_parser("adopt", help="take over the build in SOURCE where it is at least as new")
+    adopt.add_argument("region_dir", type=Path)
+    adopt.add_argument("source", type=Path)
     stale = sub.add_parser("stale", help="reads `b2 ls --json` on stdin, prints the builds to delete")
     stale.add_argument("prefix")
     stale.add_argument("current")
@@ -256,6 +310,8 @@ def main(argv=None):
         region.finish()
     elif args.command == "check":
         print(region.check())
+    elif args.command == "adopt":
+        region.adopt(args.source)
     else:
         region.fetch(args.url)
 

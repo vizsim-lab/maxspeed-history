@@ -1,11 +1,12 @@
 # Adds the newest state of OSM to the map, once a quarter.
 #
 # Geofabrik's public extract (no login, no personal metadata) is classified like
-# every snapshot before it and appended to the versions of the published build
+# every snapshot before it and appended to the versions of the current build
 # (pipeline/versions.py, append_snapshot); areas, tiles and popup file are rebuilt
 # from them, and page and data go to GitHub Pages together. The history file is
 # not needed again: the versions are the state, and they are published with the
-# build (versions.parquet, which the page never loads).
+# build (versions.parquet, which the page never loads). The current build is the
+# published one, or a newer one on the `data` branch (scripts/current_build.sh).
 #
 # Started by hand, it builds without publishing unless `publish` is ticked; the
 # result is kept as an artifact either way.
@@ -79,8 +80,8 @@ jobs:
           sudo apt-get install -y -qq osmium-tool
           uv sync --locked
 
-      - name: Current build from GitHub Pages
-        run: scripts/fetch_data.sh "$REGION"
+      - name: Current build
+        run: scripts/current_build.sh --required "$REGION"
 
       - name: Newest extract
         run: |

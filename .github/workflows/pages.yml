@@ -1,13 +1,17 @@
-# Publishes a change of the page on GitHub Pages. Page and data are one
-# deployment, so the current build is fetched from the live site first
-# (scripts/fetch_data.sh) and deployed again with the new page. Before the first
-# build (build.yml) there is no data yet; the page goes out alone then.
+# Publishes the page on GitHub Pages. Page and data are one deployment, so the
+# current build comes first (scripts/current_build.sh): the one on the live site,
+# or the one on the `data` branch where that is at least as new, a build made
+# outside the workflows (README, "How Berlin was built"). Without either, the page
+# goes out alone.
+#
+# Runs on a change of the page, and by hand: after a build was pushed to the
+# `data` branch, "Run workflow" publishes it.
 name: Pages
 
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "scripts/current_build.sh", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,10 +29,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v7
-      - name: Current build from GitHub Pages
+      - name: Current build
         run: |
           uv sync --locked
-          scripts/fetch_data.sh berlin || echo "::warning::no published build yet: the page goes out without data"
+          scripts/current_build.sh berlin
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:

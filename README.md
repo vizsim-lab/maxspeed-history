@@ -3,10 +3,13 @@
 How the speed limits recorded in OpenStreetMap have changed over time, on one map
 with a time slider: every road coloured by its limit, at every quarter since 2014.
 
-**Berlin first, quarterly from January 2014 to the end of the history file, with
-numbers for Berlin, its Bezirke and Ortsteile, for main roads, side roads or
-both.** Everything runs on GitHub Actions and is published on GitHub Pages:
-<https://vizsim-lab.github.io/maxspeed-history/>.
+**Berlin first, quarterly from January 2014 to the end of the history file (23
+November 2026), with numbers for Berlin, its Bezirke and Ortsteile, for main
+roads, side roads or both.** Page and data are on GitHub Pages,
+<https://vizsim-lab.github.io/maxspeed-history/>, and the quarterly updates run on
+GitHub Actions, without a login. The first build was made once from Berlin's
+history file and handed over through a branch (see
+[How Berlin was built](#how-berlin-was-built)).
 
 The architecture is that of [radinfra-history](https://github.com/vizsim-lab/radinfra-history)
 (snapshots, versions with a lifespan, one set of tiles for every date, areas, the
@@ -125,37 +128,64 @@ shows, from the tiles it has loaded.
   direction) got its current limit, whatever was edited on it later. A way that was
   split continues under new ids, so its history starts over there.
 
+## How Berlin was built
+
+The published build up to 23 November 2026 was made once, outside GitHub
+Actions, from Geofabrik's full-history file of Berlin (`berlin-internal.osh.pbf`,
+416 MB, downloaded with an OSM login):
+
+```bash
+uv run python -m pipeline all --region berlin --osh berlin-internal.osh.pbf --jobs 2
+scripts/push_data_branch.sh berlin     # the build as the only commit of the `data` branch
+```
+
+[pages.yml](.github/workflows/pages.yml) took it from the `data` branch and
+published it ([scripts/current_build.sh](scripts/current_build.sh): the build on
+the branch wins where its last snapshot is not before the published one's). Once
+it was live, the branch was deleted; the live site holds the build from then on.
+The history file was deleted after the build.
+
+Starting over works the same way, with a newer history file, other dates or a
+changed classification. Without a history file at hand,
+[build.yml](.github/workflows/build.yml) does it all on GitHub Actions: it
+downloads the file itself (scripts/fetch_history.sh), which needs the repository
+secrets `OSM_USERNAME` and `OSM_PASSWORD`, best of an OSM account kept for this.
+
 ## Data and privacy
 
 Full-history files from Geofabrik's internal server carry user names and ids and
-are only available with an OSM login. The build workflow downloads Berlin's
-(scripts/fetch_history.sh) with the repository secrets `OSM_USERNAME` and
-`OSM_PASSWORD`, best of an OSM account kept for this; the file stays on the runner.
-Snapshots are cut with `add_metadata=false`, so nothing downstream of the first
-step — classifications, versions, tiles — contains any user data.
+are only available with an OSM login. They are used for one thing: cutting the
+snapshots, with `add_metadata=false`, so nothing downstream of that first step —
+classifications, versions, tiles — contains any user data. The history file is
+never in the repository (`.gitignore`) nor published, and is deleted once the
+build is done; on GitHub Actions it stays on the runner.
 
 Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright).
 
 ## Publishing and updates
 
-Everything runs on GitHub Actions; page and data are one GitHub Pages deployment
-(Settings → Pages → Source: GitHub Actions):
+Page and data are one GitHub Pages deployment (Settings → Pages → Source: GitHub
+Actions). Every workflow that deploys takes the current build first
+([scripts/current_build.sh](scripts/current_build.sh)): the one on the live site,
+or the one on the `data` branch where that is at least as new.
 
-- [build.yml](.github/workflows/build.yml), by hand: downloads the history file,
-  cuts and classifies every snapshot, builds versions, areas and tiles, publishes
-  (Berlin needs some seconds per snapshot to cut and classify). Needed again only
-  to start over, say with other dates or a changed classification.
 - [update.yml](.github/workflows/update.yml), on the 2nd of January, April, July
   and October: Geofabrik's public `berlin-latest.osm.pbf` (no login, no personal
-  metadata), classified and appended to the published build's versions
+  metadata), classified and appended to the current build's versions
   (`versions.parquet` is published with the build for that; the page never loads
-  it). It runs every month so that GitHub keeps the schedule of the repository
-  alive, and does nothing in the months between.
-- [pages.yml](.github/workflows/pages.yml), on a change of `site/`: fetches the
-  current build from the live site and deploys it again with the new page.
+  it), areas and tiles anew, published. It runs every month so that GitHub keeps
+  the schedule of the repository alive, and does nothing in the months between.
+- [pages.yml](.github/workflows/pages.yml), on a change of `site/` and by hand
+  ("Run workflow"): deploys the current build again with the page as it is now;
+  by hand, that publishes a build pushed to the `data` branch.
+- [build.yml](.github/workflows/build.yml), by hand: the whole build on GitHub
+  Actions, from a history file it downloads with the OSM login (above).
+- [test.yml](.github/workflows/test.yml): the tests, on every change of the
+  pipeline.
 
-A build's id is a hash of all its files, so a path always means the same bytes and
-a page never combines tiles and popup dates of two builds.
+A build's id is a hash of all its files, so a path always means the same bytes
+and a page never combines tiles and popup dates of two builds. A deployment keeps
+the build before the current one too, for a page loaded just before the switch.
 
 ## Running it
 
@@ -163,18 +193,19 @@ Needs `osmium-tool` and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-OSM_USERNAME=… OSM_PASSWORD=… scripts/fetch_history.sh berlin
-uv run python -m pipeline all --region berlin --osh data/berlin-internal.osh.pbf --jobs 3
+uv run python -m pipeline all --region berlin --osh berlin-internal.osh.pbf --jobs 2
 uv run python scripts/serve.py         # http://127.0.0.1:8765
 ```
 
-Without a login, `scripts/fetch_data.sh berlin` downloads the published build
-instead, and `uv run python tests/synthetic.py data/synthetic.osh.pbf` writes a
-small made-up history of a Berlin-like city to try the whole pipeline on. Each step
-also runs on its own (`snapshots`, `classify`, `versions`, `areas`, `tiles`), and
-`update --pbf <extract>` adds one newer extract, as the workflow does.
-`scripts/serve.py` instead of `python -m http.server`, because PMTiles reads byte
-ranges and the stock server ignores `Range`. Tests: `uv run pytest`.
+Without a history file, `scripts/fetch_data.sh berlin` downloads the published
+build instead, and `uv run python tests/synthetic.py data/synthetic.osh.pbf`
+writes a small made-up history of a Berlin-like city to try the whole pipeline
+on. Each step also runs on its own (`snapshots`, `classify`, `versions`, `areas`,
+`tiles`); classifications are reused unless `--force`, so a run that stops carries
+on where it was when started again. `update --pbf <extract>` adds one newer
+extract, as the workflow does. `scripts/serve.py` instead of `python -m
+http.server`, because PMTiles reads byte ranges and the stock server ignores
+`Range`. Tests: `uv run pytest`.
 
 ## Credits
 
@@ -183,6 +214,6 @@ ranges and the stock server ignores `Range`. Tests: `uv run pytest`.
 - [osmium](https://osmcode.org/osmium-tool/) for snapshots and export,
   [manby](https://github.com/birkskyum/manby) for tiling, [MapLibre](https://maplibre.org/),
   [PMTiles](https://github.com/protomaps/PMTiles).
-- History files: [Geofabrik](https://www.geofabrik.de/), login client
-  [sendfile_osm_oauth_protector](https://github.com/geofabrik/sendfile_osm_oauth_protector).
+- History files and extracts: [Geofabrik](https://www.geofabrik.de/); login client for
+  build.yml: [sendfile_osm_oauth_protector](https://github.com/geofabrik/sendfile_osm_oauth_protector).
 - Version history links go to [OSM Deep History](https://osmlab.github.io/osm-deep-history/).

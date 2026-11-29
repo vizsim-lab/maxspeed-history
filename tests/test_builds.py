@@ -173,3 +173,56 @@ def test_read_listing():
     assert builds._read_listing(json.dumps([entry])) == [entry]
     assert builds._read_listing(json.dumps(entry) + "\n" + json.dumps(entry)) == [entry, entry]
     assert builds._read_listing("") == []
+
+
+def timeline_to(*dates):
+    return {"snapshots": [{"date": d, "key": int(d.replace("-", ""))} for d in dates]}
+
+
+def test_adopt_a_build_made_elsewhere(tmp_path):
+    """The `data` branch's build: taken over where nothing is published yet, or
+    where it is at least as new as what is."""
+    branch = Region(tmp_path / "branch" / "berlin")
+    make_work(branch, **{"timeline.json": timeline_to("2026-01-01", "2026-11-23")})
+    built = branch.finish()
+
+    site = Region(tmp_path / "site" / "berlin")
+    assert site.adopt(branch.dir) == built
+    assert site.check() == built
+    assert site.pointer.read_bytes() == branch.pointer.read_bytes()
+    # Again: nothing to do.
+    assert site.adopt(branch.dir) == built
+
+
+def test_adopt_keeps_a_newer_published_build(tmp_path):
+    branch = Region(tmp_path / "branch" / "berlin")
+    make_work(branch, **{"timeline.json": timeline_to("2026-01-01", "2026-11-23")})
+    built = branch.finish()
+
+    # The quarterly update has added a snapshot since: the branch is older.
+    site = Region(tmp_path / "site" / "berlin")
+    make_work(site, **{"timeline.json": timeline_to("2026-01-01", "2026-11-23", "2027-01-01")})
+    published = site.finish()
+    assert site.adopt(branch.dir) == published
+    assert site.current() == published
+
+    # A rebuild to the same date replaces the published build, which stays for a
+    # page loaded before the switch.
+    make_work(branch, **{"timeline.json": timeline_to("2026-01-01", "2027-01-01"), "spans.bin": "rebuilt"})
+    rebuilt = branch.finish()
+    assert rebuilt != built
+    assert site.adopt(branch.dir) == rebuilt
+    assert sorted(p.name for p in (site.dir / "builds").iterdir()) == sorted([published, rebuilt])
+
+
+def test_adopt_checks_what_it_takes(tmp_path):
+    branch = Region(tmp_path / "branch" / "berlin")
+    make_work(branch, **{"timeline.json": timeline_to("2026-11-23")})
+    built = branch.finish()
+    (branch.build_dir(built) / "spans.bin").write_text("changed", encoding="utf-8")
+    site = Region(tmp_path / "site" / "berlin")
+    with pytest.raises(SystemExit, match="changed after the build"):
+        site.adopt(branch.dir)
+    assert site.current() is None
+    # Nothing there: nothing to take.
+    assert site.adopt(tmp_path / "nowhere") is None

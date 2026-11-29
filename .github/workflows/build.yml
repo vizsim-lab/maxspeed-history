@@ -1,15 +1,17 @@
-# Builds the map from a region's full OSM history and publishes it on GitHub Pages:
-# page and data in one deployment, nothing in a bucket.
+# Builds the map from a region's full OSM history on GitHub Actions and publishes
+# it on GitHub Pages: page and data in one deployment, nothing in a bucket.
 #
-# The history file comes from Geofabrik's internal server, which needs an
-# OpenStreetMap login (scripts/fetch_history.sh): the repository secrets
-# OSM_USERNAME and OSM_PASSWORD, best of an OSM account kept for this. The file
-# carries user names and stays on the runner; the snapshots cut from it, and so
-# everything published, have no personal metadata.
+# Berlin's published build was not made here but from a history file at hand,
+# pushed to the `data` branch once (README, "How Berlin was built"). This workflow
+# is the way to start over without one: it downloads the history file from
+# Geofabrik's internal server, which needs an OpenStreetMap login
+# (scripts/fetch_history.sh), with the repository secrets OSM_USERNAME and
+# OSM_PASSWORD, best of an OSM account kept for this. The file carries user names
+# and stays on the runner; the snapshots cut from it, and so everything published,
+# have no personal metadata.
 #
-# Started by hand. Afterwards the quarterly update (update.yml) adds the newest
-# state from Geofabrik's public extract, without the login; this workflow is only
-# needed again to start over, say with other dates or another classification.
+# Started by hand. The quarterly update (update.yml) goes on from whichever build
+# is current, without a login.
 name: Build
 
 on:
