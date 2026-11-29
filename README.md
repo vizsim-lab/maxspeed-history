@@ -141,9 +141,10 @@ scripts/push_data_branch.sh berlin     # the build as the only commit of the `da
 
 [pages.yml](.github/workflows/pages.yml) took it from the `data` branch and
 published it ([scripts/current_build.sh](scripts/current_build.sh): the build on
-the branch wins where its last snapshot is not before the published one's). Once
-it was live, the branch was deleted; the live site holds the build from then on.
-The history file was deleted after the build.
+the branch wins where its last snapshot is not before the published one's). Since
+then the live site holds the build; the branch is no longer needed and can be
+deleted, and once the first quarterly update has added a snapshot, the workflows
+pass over it anyway. The history file was deleted after the build.
 
 Starting over works the same way, with a newer history file, other dates or a
 changed classification. Without a history file at hand,
